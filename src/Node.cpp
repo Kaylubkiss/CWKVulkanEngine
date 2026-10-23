@@ -21,5 +21,5 @@ glm::mat4 Node::GetLocalTransformMatrix() const
 {
     return glm::translate(glm::mat4(1.f), translation) *
         glm::mat4(rotation) *
-        glm::scale(glm::mat4(1.f), scale) * transform;
+        glm::scale(glm::mat4(1.f), scale);
 }

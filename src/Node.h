@@ -8,14 +8,13 @@
 
 struct Node //notice: no pointing to parents. Might be something for later.
 {
-    glm::mat4 transform; //TODO: remove
     std::optional<size_t> meshIndex;
     std::optional<size_t> skinIndex = 0;
     std::vector<size_t> childrenIndices;
 
     glm::vec3 scale{1.0f, 1.0f, 1.0f};
-    glm::quat rotation{};
-    glm::vec3 translation{};
+    glm::quat rotation{1, 0, 0, 0};
+    glm::vec3 translation{0, 0, 0 };
 
     std::string name;
 

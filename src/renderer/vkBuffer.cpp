@@ -38,7 +38,7 @@ namespace vk
 		return *this;
 	}
 
-	Buffer::Buffer( const vk::Device* devicePtr, VkBufferUsageFlags usage, VkMemoryPropertyFlags flags,
+	Buffer::Buffer( const vk::Device* devicePtr, VkBufferUsageFlags usage, VkMemoryPropertyFlags memoryProps,
 		size_t size, void* data )
 	{
 		c_device = devicePtr->GetDevice();
@@ -58,7 +58,7 @@ namespace vk
 		VkPhysicalDeviceMemoryProperties	vpdmp;
 		vkGetPhysicalDeviceMemoryProperties(devicePtr->GetGPU(), &vpdmp);
 
-		vmai.memoryTypeIndex = devicePtr->GetMemoryType(memoryRequirments.memoryTypeBits, flags);
+		vmai.memoryTypeIndex = devicePtr->GetMemoryType(memoryRequirments.memoryTypeBits, memoryProps);
 
 		VK_CHECK_RESULT(vkAllocateMemory(c_device, &vmai, nullptr, &m_memory));
 		VK_CHECK_RESULT(vkBindBufferMemory(c_device, m_handle, m_memory, 0));
@@ -72,7 +72,7 @@ namespace vk
 				memcpy(m_mappedMemory, data, m_size);
 			}
 
-			if ((flags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) == 0)
+			if ((memoryProps & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) == 0)
 			{
 				Buffer::Flush();
 			}

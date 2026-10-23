@@ -10,7 +10,7 @@ namespace vk
 	public:
 		//assume that build info is shared among all buffers.
 		Buffer() = default;
-		Buffer( const vk::Device* devicePtr, VkBufferUsageFlags usage, VkMemoryPropertyFlags flags,
+		Buffer( const vk::Device* devicePtr, VkBufferUsageFlags usage, VkMemoryPropertyFlags memoryProps,
 			size_t size, void* data = nullptr );
 
 		Buffer( const Buffer& other ) = delete;

@@ -3,12 +3,12 @@
 
 namespace vk
 {
-	//row = frame
-	//col = binding
+	//row = binding
+	//col = frame
 	typedef std::vector<std::vector<vk::Buffer*>> resourceBufferPtrs2D;
 	typedef std::vector<std::vector<VkDescriptorImageInfo>> imageBuffers2D;
 
-	struct WriteResource
+	struct WriteResource //TODO: std::variant<> or union might be better here.
 	{
 		vk::Buffer* pResourceData = nullptr;
 		VkDescriptorImageInfo* pImageData = nullptr;

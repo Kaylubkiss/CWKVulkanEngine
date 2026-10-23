@@ -39,11 +39,8 @@ namespace vk
         {
             bufferUsageFlags |= VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
         }
-        else if (category == DescriptorCategory::eMaterial)
-        {
-            bufferUsageFlags |= VK_BUFFER_USAGE_SAMPLER_DESCRIPTOR_BUFFER_BIT_EXT;
-        }
-        else if (category == DescriptorCategory::eCompositionImage) //TODO: might get away with the same usage as eMaterial.
+        else if (category == DescriptorCategory::eMaterial ||
+            category == DescriptorCategory::eCompositionImage)
         {
             bufferUsageFlags |= VK_BUFFER_USAGE_SAMPLER_DESCRIPTOR_BUFFER_BIT_EXT;
         }

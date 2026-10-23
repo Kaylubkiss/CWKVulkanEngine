@@ -12,7 +12,8 @@ GLTFModel::GLTFModel( const vk::Device* device, const std::filesystem::path& fil
 		fastgltf::Options::DontRequireValidAssetMember |
 		fastgltf::Options::AllowDouble |
 		fastgltf::Options::GenerateMeshIndices |
-		fastgltf::Options::LoadExternalBuffers;
+		fastgltf::Options::LoadExternalBuffers |
+		fastgltf::Options::DecomposeNodeMatrices;
 
 	fastgltf::GltfFileStream data(filePath);
 
@@ -61,25 +62,17 @@ GLTFModel::GLTFModel( const vk::Device* device, const std::filesystem::path& fil
 			newNode.childrenIndices.push_back(child);
 		}
 
-		if (std::holds_alternative<fastgltf::math::fmat4x4>(node.transform) == true)
-		{
-			memcpy(&newNode.transform[0], std::get<fastgltf::math::fmat4x4>(node.transform).data(),
-				sizeof(newNode.transform));
-		}
-		else
-		{
+		//fastgltf automatically decomposes 4x4 matrices
+		fastgltf::TRS trs = std::get<fastgltf::TRS>(node.transform);
 
-			fastgltf::TRS trs = std::get<fastgltf::TRS>(node.transform);
+		fastgltf::math::fmat4x4 transform = fastgltf::math::fmat4x4(1.0);
+		transform = fastgltf::math::translate(transform, trs.translation);
+		transform = fastgltf::math::rotate(transform, trs.rotation);
+		transform = fastgltf::math::scale(transform, trs.scale);
 
-			fastgltf::math::fmat4x4 transform = fastgltf::math::fmat4x4(1.0);
-			transform = fastgltf::math::scale(transform, trs.scale);
-			transform = fastgltf::math::rotate(transform, trs.rotation);
-			transform = fastgltf::math::translate(transform, trs.translation);
-
-			memcpy(&newNode.transform[0], transform.data(),
-				sizeof(newNode.transform));
-		}
-
+		newNode.rotation = glm::quat(trs.rotation[3], trs.rotation[0], trs.rotation[1], trs.rotation[2]);
+		newNode.scale = glm::make_vec3(trs.scale.data());
+		newNode.translation = glm::make_vec3(trs.translation.data());
 
 		AddNode(newNode);
 	}
@@ -171,6 +164,8 @@ void GLTFModel::Draw( const vk::DrawInfo& drawInfo )
 
 		glm::mat4 curr_transform = parentTransform * node.GetLocalTransformMatrix();
 
+		//curr_transform = glm::mat4(1.f); //TODO: added this only so the skin matrix wasnt applied twice in shader
+
 		if (node.meshIndex.has_value())
 		{
 			//do rendering here.
@@ -184,17 +179,15 @@ void GLTFModel::Draw( const vk::DrawInfo& drawInfo )
 					sizeof(curr_transform), &curr_transform[0]);
 			}
 
-			//reason for binding is because ssbo is bound before Draw() is called. This will throw an error
-			//by RenderDoc or any GPU debugger, if the descriptor isn't set.
-			size_t skinIndex = 9999;
-			/*if (node.skinIndex.has_value())
+			size_t skinIndex = 0;
+			if (node.skinIndex.has_value())
 			{
 				skinIndex = node.skinIndex.value();
 			}
-			*/
 
 			VkDeviceSize descriptorBufferOffset =
-					(gMaxFramesInFlight * skinIndex + drawInfo.currentFrame) * drawInfo.objectBindingSize;
+					(gMaxFramesInFlight * m_skins[skinIndex].descriptorIndex + drawInfo.currentFrame) *
+						drawInfo.objectBindingSize;
 
 			g_vkCmdSetDescriptorBufferOffsetsEXT(drawInfo.cmdBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS,
 					   drawInfo.pipelineLayout, drawInfo.firstSetObject, drawInfo.setCount,
@@ -252,18 +245,18 @@ void GLTFModel::UpdateAnimation( const float deltaTime, const uint32_t currentFr
 				switch (channel.path)
 				{
 					case fastgltf::AnimationPath::Translation: {
-						channel.node->translation = glm::mix(v_k, v_k1, t);
+						channel.node->translation = glm::vec3(glm::mix(v_k, v_k1, t));
 						break;
 					}
 					case fastgltf::AnimationPath::Rotation: {
-						const glm::quat q1 = {v_k.x, v_k.y, v_k.z, v_k.w };
-						const glm::quat q2 = { v_k1.x, v_k1.y, v_k1.z, v_k1.w };
+						const glm::quat q1(v_k.w, v_k.x, v_k.y, v_k.z);
+						const glm::quat q2(v_k1.w, v_k1.x, v_k1.y, v_k1.z);
 
 						channel.node->rotation = glm::normalize(glm::slerp(q1, q2, t));
 						break;
 					}
 					case fastgltf::AnimationPath::Scale: {
-						channel.node->scale = glm::mix(v_k, v_k, t);
+						channel.node->scale = glm::vec3(glm::mix(v_k, v_k1, t));
 						break;
 					}
 					default: {
@@ -274,7 +267,6 @@ void GLTFModel::UpdateAnimation( const float deltaTime, const uint32_t currentFr
 			}
 		}
 	}
-
 
 	for (auto& node : m_nodes)
 	{
@@ -294,7 +286,7 @@ void GLTFModel::UpdateJoints( Node& node, const uint32_t currentFrameInFlight )
 		for (size_t i = 0; i < num_joints; ++i)
 		{
 			joint_matrices[i] = skin.joints[i]->GetNodeMatrix() * skin.inverseBindMatrices[i];
-			joint_matrices[i] = inverse_transform * joint_matrices[i];
+			joint_matrices[i] = inverse_transform * joint_matrices[i]; //the shader multiplies model matrix. That needs to be ignored with skinning
 		}
 
 		vk::Buffer& ssbo = skin.storageBuffers[currentFrameInFlight];
@@ -403,6 +395,8 @@ void GLTFModel::UploadSkinDescriptor( vk::DescriptorManager& descriptorManager )
 
 		descriptorManager.WriteDescriptors(DescriptorCategory::eObject, skin.descriptorIndex, resourceBuffers, true);
 	}
+
+	//search through all nodes that don't have a skin index, and give them the identity skin matrix
 }
 
 template<typename T> //either uint32_t or uint16_t
@@ -476,13 +470,12 @@ void GLTFModel::LoadAnimations( fastgltf::Asset& asset )
 
 			m_animationSampler.interpolation = animationSampler.interpolation;
 
-
 			fastgltf::Accessor& inputAccessor = asset.accessors[animationSampler.inputAccessor];
 			m_animationSampler.inputs.resize(inputAccessor.count);
 			fastgltf::copyFromAccessor<float>(asset, inputAccessor, m_animationSampler.inputs.data());
 
 			//update start and end time within animation;
-			for (float input : m_animations[i].samplers[i].inputs)
+			for (float input : m_animationSampler.inputs)
 			{
 				m_animations[i].start = std::min(m_animations[i].start, input);
 				m_animations[i].end = std::max(m_animations[i].end, input);
@@ -515,7 +508,7 @@ void GLTFModel::LoadAnimations( fastgltf::Asset& asset )
 			fastgltf::AnimationChannel& animationChannel = animation.channels[j];
 			AnimationChannel& m_animationChannel = m_animations[i].channels[j];
 
-			if (animation.channels[i].nodeIndex.has_value())
+			if (animationChannel.nodeIndex.has_value())
 			{
 				m_animationChannel.node = &m_nodes[animationChannel.nodeIndex.value()];
 				m_animationChannel.path = animationChannel.path;
@@ -550,13 +543,14 @@ void GLTFModel::LoadSkins( const vk::Device* c_device, fastgltf::Asset& asset )
 			m_skins[i].inverseBindMatrices.resize(accessor.count);
 			fastgltf::copyFromAccessor<fastgltf::math::fmat4x4>(asset, accessor, m_skins[i].inverseBindMatrices.data());
 
-			for (uint32_t j = 0; j < gMaxFramesInFlight; ++j) {
-				m_skins[i].storageBuffers[j] = c_device->CreateBuffer(accessor.count * sizeof(glm::mat4),
+			for (auto& buffer : m_skins[i].storageBuffers)
+			{
+				buffer = c_device->CreateBuffer(m_skins[i].inverseBindMatrices.size() * sizeof(glm::mat4),
 					VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, //so that it can be written to descriptor buffer
 					VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
 					 m_skins[i].inverseBindMatrices.data());
 				//TODO: persistently mapped to make coherent updates easier. ideally, youd want device_local memory.
-				m_skins[i].storageBuffers[j].Map();
+				buffer.Map();
 			}
 		}
 

@@ -39,7 +39,9 @@ void AssetLoader::LoadObject( ObjectCreateInfo& objectCI )
 		}
 	};
 
-	m_threadWorkers.EnqueueTask(parallelFunction);
+	//m_threadWorkers.EnqueueTask(parallelFunction);
+
+	parallelFunction();
 }
 
 void AssetLoader::Destroy()

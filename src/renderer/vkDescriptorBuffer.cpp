@@ -106,7 +106,7 @@ namespace vk
     	assert(c_device != VK_NULL_HANDLE);
 		assert(writeData.IsValid());
 
-		//TODO: might need to map the memory first before accessing
+		//TODO: might need to map the memory first before accessing (WHEN you change initialization logic)
 		char* descriptorPtr = static_cast<char*>(m_buffer.GetMappedMemory());
 
 		VkDescriptorGetInfoEXT descriptorGetInfo = {VK_STRUCTURE_TYPE_DESCRIPTOR_GET_INFO_EXT};

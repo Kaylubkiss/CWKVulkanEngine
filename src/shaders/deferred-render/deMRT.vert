@@ -30,17 +30,18 @@ layout( location = 3 ) out mat3 outTBN;
 
 void main()
 {
-    mat4 m = jointMatrices[0];
-    if (m[0][0] == 12345.0){
-        gl_Position = vec4(0.0);
-    }
-    else{
-        gl_Position = camera.proj * camera.view * modelMatrix * vec4(aPos, 1);
-    }
+    mat4 skinMatrix =
+        aJointWeights.x * jointMatrices[int(aJointIndices.x)] +
+        aJointWeights.y * jointMatrices[int(aJointIndices.y)] +
+        aJointWeights.z * jointMatrices[int(aJointIndices.z)] +
+        aJointWeights.w * jointMatrices[int(aJointIndices.w)];
 
-	outWorldPosition = modelMatrix * vec4(aPos, 1);
 
-    mat4 normalMatrix = transpose(inverse(modelMatrix));
+    gl_Position = camera.proj * camera.view * modelMatrix * skinMatrix * vec4(aPos, 1);
+
+	outWorldPosition = modelMatrix * skinMatrix * vec4(aPos, 1);
+
+    mat4 normalMatrix = transpose(inverse(modelMatrix * skinMatrix));
 
     vec3 T = normalize(vec3(normalMatrix * vec4(aTan, 0.0)));
     vec3 B = normalize(vec3(normalMatrix * vec4(aBitan, 0.0)));
